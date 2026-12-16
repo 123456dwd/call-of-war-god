@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call of War God</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #101522;
+      color: white;
+      font: 16px system-ui, sans-serif;
+    }
+    canvas { display: block; }
+    #help {
+      position: fixed;
+      left: 16px;
+      bottom: 12px;
+      color: #d7dbea;
+      text-shadow: 0 2px 4px #000;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="help">Move: WASD / arrows · Attack: Space · Restart: R</div>
+
+  <script>
+    const canvas = document.querySelector("#game");
+    const ctx = canvas.getContext("2d");
+    const keys = new Set();
+
+    let player, enemies, score, spawnTimer, attackTimer, cooldown;
+    let gameOver, lastTime, invulnerable;
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      if (player) {
+        player.x = Math.min(player.x, canvas.width - player.r);
+        player.y = Math.min(player.y, canvas.height - player.r);
+      }
+    }
+
+    function startGame() {
+      player = { x: canvas.width / 2, y: canvas.height / 2, r: 18, speed: 250, hp: 5 };
+      enemies = [];
+      score = 0;
+      spawnTimer = 0;
+      attackTimer = 0;
+      cooldown = 0;
+      invulnerable = 0;
+      gameOver = false;
+      lastTime = performance.now();
+    }
+
+    function spawnEnemy() {
+      const side = Math.floor(Math.random() * 4);
+      const x = side === 0 ? 0 : side === 1 ? canvas.width : Math.random() * canvas.width;
+      const y = side === 2 ? 0 : side === 3 ? canvas.height : Math.random() * canvas.height;
+      enemies.push({ x, y, r: 15, speed: 55 + Math.random() * 35 });
+    }
+
+    function attack() {
+      if (gameOver || cooldown > 0) return;
+      cooldown = 0.45;
+      attackTimer = 0.16;
+      enemies = enemies.filter(enemy => {
+        if (Math.hypot(enemy.x - player.x, enemy.y - player.y) < 105) {
+          score += 1;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    window.addEventListener("resize", resize);
+    window.addEventListener("keydown", event => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)) {
+        event.preventDefault();
+      }
+      keys.add(event.code);
+      if (event.code === "Space") attack();
+      if (gameOver && event.code === "KeyR") startGame();
+    });
+    window.addEventListener("keyup", event => keys.delete(event.code));
+    window.addEventListener("blur", () => keys.clear());
+
+    function update(dt) {
+      if (gameOver) return;
+
+      let dx = 0, dy = 0;
+      if (keys.has("ArrowLeft") || keys.has("KeyA")) dx--;
+      if (keys.has("ArrowRight") || keys.has("KeyD")) dx++;
+      if (keys.has("ArrowUp") || keys.has("KeyW")) dy--;
+      if (keys.has("ArrowDown") || keys.has("KeyS")) dy++;
+
+      const length = Math.hypot(dx, dy) || 1;
+      player.x += (dx / length) * player.speed * dt;
+      player.y += (dy / length) * player.speed * dt;
+      player.x = Math.max(player.r, Math.min(canvas.width - player.r, player.x));
+      player.y = Math.max(player.r, Math.min(canvas.height - player.r, player.y));
+
+      cooldown = Math.max(0, cooldown - dt);
+      attackTimer = Math.max(0, attackTimer - dt);
+      invulnerable = Math.max(0, invulnerable - dt);
+
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnEnemy();
+        spawnTimer = Math.max(0.45, 1.5 - score * 0.025);
+      }
+
+      for (const enemy of enemies) {
+        const ex = player.x - enemy.x;
+        const ey = player.y - enemy.y;
+        const distance = Math.hypot(ex, ey) || 1;
+        enemy.x += (ex / distance) * enemy.speed * dt;
+        enemy.y += (ey / distance) * enemy.speed * dt;
+
+        if (distance < player.r + enemy.r && invulnerable === 0) {
+          player.hp--;
+          invulnerable = 1;
+          if (player.hp <= 0) gameOver = true;
+        }
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = "#182033";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = "#222d44";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 48) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 48) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      if (attackTimer > 0) {
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, 100, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 215, 80, 0.22)";
+        ctx.fill();
+        ctx.strokeStyle = "#ffd750";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+
+      for (const enemy of enemies) {
+        ctx.beginPath();
+        ctx.arc(enemy.x, enemy.y, enemy.r, 0, Math.PI * 2);
+        ctx.fillStyle = "#e85b62";
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+      ctx.fillStyle = invulnerable > 0 ? "#a9eaff" : "#62c7ff";
+      ctx.fill();
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "white";
+      ctx.font = "bold 20px system-ui";
+      ctx.fillText(`Hearts: ${"♥".repeat(Math.max(0, player.hp))}`, 16, 34);
+      ctx.fillText(`Score: ${score}`, 16, 62);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "white";
+        ctx.font = "bold 44px system-ui";
+        ctx.fillText("The battle is over!", canvas.width / 2, canvas.height / 2 - 20);
+        ctx.font = "22px system-ui";
+        ctx.fillText(`Score: ${score} · Press R to play again`, canvas.width / 2, canvas.height / 2 + 25);
+        ctx.textAlign = "left";
+      }
+    }
+
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    resize();
+    startGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
